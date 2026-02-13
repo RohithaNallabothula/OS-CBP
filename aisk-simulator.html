@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AISK — AI Scheduler Kernel Simulator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-dark: #060A0F;
+            --panel-bg: #0C1117;
+            --border: #1A2332;
+            --cyan: #00D4FF;
+            --green: #00FF9D;
+            --orange: #FF8C00;
+            --purple: #B06DFF;
+            --red: #FF3D5A;
+            --dim-text: #4A6070;
+            --white: #FFFFFF;
+        }
+
+        body {
+            font-family: 'JetBrains Mono', monospace;
+            background: var(--bg-dark);
+            color: var(--white);
+            font-size: 12px;
+            overflow-x: hidden;
+        }
+
+        .display-font {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+        }
+
+        /* Header */
+        header {
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            background: var(--panel-bg);
+            border-bottom: 1px solid var(--border);
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .logo {
+            font-size: 24px;
+            color: var(--cyan);
+            letter-spacing: 2px;
+        }
+
+        .header-center {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--green);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        .status-dot.paused {
+            background: var(--orange);
+            animation: none;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        .sim-clock {
+            font-size: 14px;
+            color: var(--cyan);
+            font-weight: 600;
+        }
+
+        .control-btn {
+            background: linear-gradient(135deg, var(--cyan), var(--purple));
+            border: none;
+            padding: 10px 24px;
+            border-radius: 6px;
+            color: var(--white);
+            font-weight: 600;
+            cursor: pointer;
+            font-family: 'JetBrains Mono', monospace;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .control-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 212, 255, 0.3);
+        }
+
+        /* Main Layout */
+        .main-container {
+            display: grid;
+            grid-template-columns: 260px 1fr 280px;
+            gap: 16px;
+            padding: 16px;
+            min-height: calc(100vh - 100px);
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 16px;
+        }
+
+        .panel-title {
+            font-size: 14px;
+            color: var(--cyan);
+            margin-bottom: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* Left Column */
+        .left-column {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* Process Table */
+        .process-row {
+            display: grid;
+            grid-template-columns: 40px 1fr 60px 30px;
+            gap: 8px;
+            align-items: center;
+            padding: 8px;
+            background: rgba(26, 35, 50, 0.5);
+            border-radius: 4px;
+            margin-bottom: 6px;
+        }
+
+        .process-pid {
+            color: var(--dim-text);
+            font-size: 10px;
+        }
+
+        .process-name {
+            font-size: 11px;
+        }
+
+        .workload-badge {
+            font-size: 9px;
+            padding: 2px 6px;
+            border-radius: 3px;
+            text-align: center;
+            font-weight: 600;
+        }
+
+        .badge-interactive { background: var(--cyan); color: var(--bg-dark); }
+        .badge-batch { background: var(--purple); color: var(--white); }
+        .badge-realtime { background: var(--green); color: var(--bg-dark); }
+        .badge-ml { background: var(--orange); color: var(--white); }
+
+        .process-state {
+            font-size: 10px;
+            font-weight: 600;
+            text-align: center;
+        }
+
+        .cpu-bar-container {
+            grid-column: 1 / -1;
+            height: 4px;
+            background: rgba(74, 96, 112, 0.3);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .cpu-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--cyan), var(--purple));
+            transition: width 0.4s ease;
+        }
+
+        /* Scheduler Parameters */
+        .param-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px;
+            margin-bottom: 4px;
+            border-radius: 4px;
+            background: rgba(26, 35, 50, 0.3);
+            transition: all 0.4s ease;
+        }
+
+        .param-row.highlight {
+            background: rgba(0, 255, 157, 0.2);
+            box-shadow: 0 0 12px rgba(0, 255, 157, 0.4);
+        }
+
+        .param-label {
+            color: var(--dim-text);
+            font-size: 10px;
+        }
+
+        .param-value {
+            color: var(--cyan);
+            font-weight: 600;
+        }
+
+        /* RL State Panel */
+        .rl-stat {
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .rl-stat:last-child {
+            border-bottom: none;
+        }
+
+        .rl-label {
+            color: var(--dim-text);
+            font-size: 10px;
+        }
+
+        .rl-value {
+            color: var(--purple);
+            font-weight: 600;
+        }
+
+        .reward-bar {
+            width: 100%;
+            height: 20px;
+            background: rgba(74, 96, 112, 0.3);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 8px;
+        }
+
+        .reward-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--purple), var(--cyan));
+            transition: width 0.4s ease;
+        }
+
+        /* Center Column */
+        .center-column {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* CPU Gantt Timeline */
+        .gantt-container {
+            display: flex;
+            gap: 2px;
+            overflow-x: auto;
+            padding: 8px 0;
+        }
+
+        .gantt-slot {
+            min-width: 32px;
+            height: 40px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            font-weight: 600;
+            transition: all 0.4s ease;
+        }
+
+        /* Metric Cards */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .metric-card {
+            background: rgba(26, 35, 50, 0.5);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 16px;
+        }
+
+        .metric-label {
+            font-size: 10px;
+            color: var(--dim-text);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+        }
+
+        .metric-value-row {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .metric-value {
+            font-size: 28px;
+            font-weight: 800;
+        }
+
+        .metric-delta {
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .delta-up { color: var(--green); }
+        .delta-down { color: var(--red); }
+
+        .sparkline {
+            width: 100%;
+            height: 30px;
+        }
+
+        /* Performance Trend Chart */
+        .chart-container {
+            position: relative;
+            height: 200px;
+            padding: 16px;
+        }
+
+        .chart-canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Cumulative Improvement */
+        .improvement-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+        }
+
+        .improvement-item {
+            text-align: center;
+            padding: 12px;
+            background: rgba(26, 35, 50, 0.5);
+            border-radius: 6px;
+        }
+
+        .improvement-label {
+            font-size: 9px;
+            color: var(--dim-text);
+            margin-bottom: 8px;
+        }
+
+        .improvement-values {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .baseline-value {
+            color: var(--dim-text);
+            font-size: 12px;
+        }
+
+        .arrow {
+            color: var(--green);
+            font-size: 14px;
+        }
+
+        .current-value {
+            color: var(--cyan);
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .improvement-percent {
+            font-size: 16px;
+            font-weight: 800;
+            color: var(--green);
+        }
+
+        /* Right Column - Decision Log */
+        .right-column {
+            max-height: calc(100vh - 140px);
+            overflow-y: auto;
+        }
+
+        .log-entry {
+            background: rgba(26, 35, 50, 0.5);
+            border-left: 3px solid var(--cyan);
+            border-radius: 4px;
+            padding: 12px;
+            margin-bottom: 12px;
+            animation: slideIn 0.35s ease;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        .log-entry.observe { border-left-color: var(--cyan); }
+        .log-entry.decision { border-left-color: var(--purple); }
+        .log-entry.warning { border-left-color: var(--orange); }
+        .log-entry.applied { border-left-color: var(--green); }
+
+        .log-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .log-badge {
+            font-size: 9px;
+            padding: 3px 8px;
+            border-radius: 3px;
+            font-weight: 600;
+        }
+
+        .badge-observe { background: var(--cyan); color: var(--bg-dark); }
+        .badge-decision { background: var(--purple); color: var(--white); }
+        .badge-warning { background: var(--orange); color: var(--white); }
+        .badge-applied { background: var(--green); color: var(--bg-dark); }
+
+        .log-timestamp {
+            font-size: 10px;
+            color: var(--dim-text);
+        }
+
+        .log-description {
+            font-size: 11px;
+            line-height: 1.5;
+            margin-bottom: 8px;
+        }
+
+        .param-change-table {
+            font-size: 10px;
+            width: 100%;
+            margin-top: 8px;
+        }
+
+        .param-change-table td {
+            padding: 4px 8px;
+            background: rgba(0, 0, 0, 0.3);
+        }
+
+        .param-change-table .old-value {
+            color: var(--dim-text);
+        }
+
+        .param-change-table .new-value {
+            color: var(--green);
+            font-weight: 600;
+        }
+
+        .impact-text {
+            font-size: 10px;
+            color: var(--green);
+            margin-top: 6px;
+            font-style: italic;
+        }
+
+        /* Event Ticker */
+        .event-ticker {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--panel-bg);
+            border-top: 1px solid var(--border);
+            padding: 8px 0;
+            overflow: hidden;
+            height: 32px;
+        }
+
+        .ticker-content {
+            display: inline-block;
+            white-space: nowrap;
+            animation: scroll 28s linear infinite;
+            font-size: 10px;
+            color: var(--dim-text);
+        }
+
+        @keyframes scroll {
+            from { transform: translateX(100%); }
+            to { transform: translateX(-100%); }
+        }
+
+        .ticker-item {
+            display: inline-block;
+            margin-right: 40px;
+        }
+
+        .ticker-item .label {
+            color: var(--cyan);
+            margin-right: 6px;
+        }
+
+        /* Scrollbar Styling */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-dark);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--dim-text);
+        }
+    </style>
+</head>
+<body>
+    <!-- Header -->
+    <header>
+        <div class="logo display-font">AISK</div>
+        <div class="header-center">
+            <div class="status-indicator">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusLabel">RUNNING</span>
+            </div>
+            <div class="sim-clock" id="simClock">T+00:00</div>
+        </div>
+        <button class="control-btn" id="controlBtn" onclick="toggleSimulation()">PAUSE</button>
+    </header>
+
+    <!-- Main Container -->
+    <div class="main-container">
+        <!-- Left Column -->
+        <div class="left-column">
+            <!-- Process Table -->
+            <div class="panel">
+                <div class="panel-title">Process Table</div>
+                <div id="processTable"></div>
+            </div>
+
+            <!-- Scheduler Parameters -->
+            <div class="panel">
+                <div class="panel-title">Scheduler Parameters</div>
+                <div id="schedulerParams"></div>
+            </div>
+
+            <!-- RL Agent State -->
+            <div class="panel">
+                <div class="panel-title">RL Agent State</div>
+                <div id="rlState"></div>
+                <div class="reward-bar">
+                    <div class="reward-fill" id="rewardFill" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Column -->
+        <div class="center-column">
+            <!-- CPU Gantt Timeline -->
+            <div class="panel">
+                <div class="panel-title">CPU Gantt Timeline</div>
+                <div class="gantt-container" id="ganttTimeline"></div>
+            </div>
+
+            <!-- Live Metrics -->
+            <div class="panel">
+                <div class="panel-title">Live Metrics</div>
+                <div class="metrics-grid" id="metricsGrid"></div>
+            </div>
+
+            <!-- Performance Trend -->
+            <div class="panel">
+                <div class="panel-title">Performance Trend — Baseline vs AI-Tuned</div>
+                <div class="chart-container">
+                    <canvas class="chart-canvas" id="trendChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Cumulative Improvement -->
+            <div class="panel">
+                <div class="panel-title">Cumulative Improvement</div>
+                <div class="improvement-grid" id="improvementGrid"></div>
+            </div>
+        </div>
+
+        <!-- Right Column - Decision Log -->
+        <div class="right-column panel">
+            <div class="panel-title">AI Decision Log</div>
+            <div id="decisionLog"></div>
+        </div>
+    </div>
+
+    <!-- Event Ticker -->
+    <div class="event-ticker">
+        <div class="ticker-content" id="tickerContent"></div>
+    </div>
+
+    <script>
+        // ========== SIMULATION STATE ==========
+        let simRunning = true;
+        let simTime = 0;
+        let tickCount = 0;
+        let tickInterval = null;
+        let decisionInterval = null;
+
+        // ========== PROCESSES ==========
+        const processes = [
+            { pid: 1001, name: 'chrome', class: 'interactive', state: 'R', cpu: 0 },
+            { pid: 1002, name: 'vscode', class: 'interactive', state: 'R', cpu: 0 },
+            { pid: 2001, name: 'backup', class: 'batch', state: 'W', cpu: 0 },
+            { pid: 2002, name: 'indexer', class: 'batch', state: 'W', cpu: 0 },
+            { pid: 3001, name: 'audio', class: 'realtime', state: 'R', cpu: 0 },
+            { pid: 3002, name: 'video', class: 'realtime', state: 'R', cpu: 0 },
+            { pid: 4001, name: 'ml_train', class: 'ml', state: 'R', cpu: 0 },
+            { pid: 4002, name: 'inference', class: 'ml', state: 'W', cpu: 0 }
+        ];
+
+        const classColors = {
+            interactive: '#00D4FF',
+            batch: '#B06DFF',
+            realtime: '#00FF9D',
+            ml: '#FF8C00'
+        };
+
+        // ========== SCHEDULER PARAMETERS ==========
+        const params = {
+            time_slice_ms: 10,
+            fair_weight: 1.0,
+            bg_cpu_share: 15,
+            preempt_thresh: 80,
+            idle_balance_ms: 50,
+            energy_mode: 0
+        };
+
+        const paramRanges = {
+            time_slice_ms: { min: 4, max: 20 },
+            fair_weight: { min: 0.4, max: 2.0 },
+            bg_cpu_share: { min: 5, max: 40 },
+            preempt_thresh: { min: 60, max: 95 },
+            idle_balance_ms: { min: 20, max: 100 },
+            energy_mode: { min: 0, max: 2 }
+        };
+
+        const energyModeLabels = ['PERF', 'ECO', 'POWER-SAVE'];
+
+        // ========== METRICS ==========
+        let metrics = {
+            cpu_util: 45,
+            mem_used: 5.2,
+            avg_latency: 85,
+            throughput: 142
+        };
+
+        const baselineMetrics = {
+            cpu_util: 45,
+            mem_used: 5.2,
+            avg_latency: 85,
+            throughput: 142
+        };
+
+        let metricsHistory = {
+            cpu_util: [],
+            mem_used: [],
+            avg_latency: [],
+            throughput: []
+        };
+
+        let performanceHistory = {
+            baseline: [],
+            aiTuned: []
+        };
+
+        // ========== RL AGENT STATE ==========
+        let rlState = {
+            episodes: 0,
+            epsilon: 1.0,
+            qUpdates: 0,
+            avgReward: 0,
+            cumulativeReward: 0
+        };
+
+        // ========== GANTT TIMELINE ==========
+        let ganttSlots = [];
+        const maxGanttSlots = 32;
+
+        // ========== DECISION LOG ==========
+        let decisionLog = [];
+        let decisionCounter = 0;
+
+        // ========== INITIALIZATION ==========
+        function init() {
+            renderProcessTable();
+            renderSchedulerParams();
+            renderRLState();
+            renderMetrics();
+            renderImprovementGrid();
+            
+            // Add initial log entry
+            addLogEntry('observe', 'System initialization complete. Observing workload baseline metrics.');
+
+            // Start simulation
+            startSimulation();
+        }
+
+        function startSimulation() {
+            tickInterval = setInterval(tick, 800);
+            decisionInterval = setInterval(makeDecision, 4000);
+        }
+
+        function stopSimulation() {
+            clearInterval(tickInterval);
+            clearInterval(decisionInterval);
+        }
+
+        function toggleSimulation() {
+            simRunning = !simRunning;
+            const btn = document.getElementById('controlBtn');
+            const dot = document.getElementById('statusDot');
+            const label = document.getElementById('statusLabel');
+
+            if (simRunning) {
+                startSimulation();
+                btn.textContent = 'PAUSE';
+                dot.classList.remove('paused');
+                label.textContent = 'RUNNING';
+            } else {
+                stopSimulation();
+                btn.textContent = 'RESUME';
+                dot.classList.add('paused');
+                label.textContent = 'PAUSED';
+            }
+        }
+
+        // ========== TICK FUNCTION ==========
+        function tick() {
+            if (!simRunning) return;
+
+            tickCount++;
+            simTime++;
+            updateClock();
+
+            // Update process states
+            updateProcessStates();
+
+            // Update metrics
+            updateMetrics();
+
+            // Update RL state
+            updateRLState();
+
+            // Render updates
+            renderProcessTable();
+            renderMetrics();
+            renderGantt();
+            renderTrendChart();
+            renderRLState();
+            updateTicker();
+        }
+
+        function updateClock() {
+            const minutes = Math.floor(simTime / 60);
+            const seconds = simTime % 60;
+            document.getElementById('simClock').textContent = 
+                `T+${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+        }
+
+        function updateProcessStates() {
+            processes.forEach(proc => {
+                // State transitions
+                if (proc.class === 'realtime') {
+                    proc.state = Math.random() > 0.1 ? 'R' : 'W';
+                } else if (proc.class === 'interactive') {
+                    proc.state = Math.random() > 0.3 ? 'R' : 'W';
+                } else {
+                    proc.state = Math.random() > 0.5 ? 'R' : 'W';
+                }
+
+                // CPU usage
+                if (proc.state === 'R') {
+                    if (proc.class === 'realtime') {
+                        proc.cpu = 70 + Math.random() * 25;
+                    } else if (proc.class === 'interactive') {
+                        proc.cpu = 40 + Math.random() * 40;
+                    } else if (proc.class === 'ml') {
+                        proc.cpu = 60 + Math.random() * 35;
+                    } else {
+                        proc.cpu = 20 + Math.random() * 30;
+                    }
+                } else {
+                    proc.cpu = 0;
+                }
+
+                // Add to gantt if running
+                if (proc.state === 'R' && Math.random() > 0.5) {
+                    ganttSlots.unshift({
+                        pid: proc.pid,
+                        name: proc.name,
+                        class: proc.class,
+                        duration: params.time_slice_ms
+                    });
+                    if (ganttSlots.length > maxGanttSlots) {
+                        ganttSlots.pop();
+                    }
+                }
+            });
+        }
+
+        function updateMetrics() {
+            // Calculate CPU utilization
+            const runningProcs = processes.filter(p => p.state === 'R');
+            const totalCpu = runningProcs.reduce((sum, p) => sum + p.cpu, 0);
+            const targetCpuUtil = Math.min(95, totalCpu / 8);
+
+            // Apply AI improvements based on parameter tuning
+            const cpuBoost = (params.time_slice_ms - 10) * 0.5 + (params.fair_weight - 1.0) * 5;
+            const latencyReduction = (10 - params.time_slice_ms) * 2 + (params.preempt_thresh - 80) * 0.3;
+            const throughputBoost = (params.bg_cpu_share - 15) * 0.8 + cpuBoost * 0.5;
+
+            // Smooth interpolation
+            metrics.cpu_util += (targetCpuUtil + cpuBoost - metrics.cpu_util) * 0.15;
+            metrics.avg_latency += (85 - latencyReduction - metrics.avg_latency) * 0.15;
+            metrics.throughput += (142 + throughputBoost - metrics.throughput) * 0.15;
+            metrics.mem_used += (5.2 + Math.random() * 0.4 - 0.2 - metrics.mem_used) * 0.15;
+
+            // Add noise
+            metrics.cpu_util += (Math.random() - 0.5) * 2;
+            metrics.avg_latency += (Math.random() - 0.5) * 3;
+            metrics.throughput += (Math.random() - 0.5) * 4;
+
+            // Clamp values
+            metrics.cpu_util = Math.max(0, Math.min(100, metrics.cpu_util));
+            metrics.avg_latency = Math.max(30, Math.min(120, metrics.avg_latency));
+            metrics.throughput = Math.max(100, Math.min(200, metrics.throughput));
+            metrics.mem_used = Math.max(4.5, Math.min(7.0, metrics.mem_used));
+
+            // Update history
+            for (let key in metrics) {
+                metricsHistory[key].push(metrics[key]);
+                if (metricsHistory[key].length > 40) {
+                    metricsHistory[key].shift();
+                }
+            }
+
+            // Update performance scores
+            const baselineScore = 100;
+            const aiScore = 100 + 
+                (metrics.cpu_util - baselineMetrics.cpu_util) * 0.3 +
+                (baselineMetrics.avg_latency - metrics.avg_latency) * 0.4 +
+                (metrics.throughput - baselineMetrics.throughput) * 0.3;
+
+            performanceHistory.baseline.push(baselineScore);
+            performanceHistory.aiTuned.push(aiScore);
+
+            if (performanceHistory.baseline.length > 30) {
+                performanceHistory.baseline.shift();
+                performanceHistory.aiTuned.shift();
+            }
+        }
+
+        function updateRLState() {
+            // Epsilon decay
+            rlState.epsilon = Math.max(0.08, rlState.epsilon * 0.988);
+            rlState.qUpdates = tickCount;
+            
+            // Calculate reward
+            const reward = 
+                (metrics.cpu_util - baselineMetrics.cpu_util) * 0.3 -
+                (metrics.avg_latency - baselineMetrics.avg_latency) * 0.35 +
+                (metrics.throughput - baselineMetrics.throughput) * 0.25;
+
+            rlState.cumulativeReward += reward;
+            rlState.avgReward = rlState.cumulativeReward / Math.max(1, tickCount);
+        }
+
+        // ========== DECISION MAKING ==========
+        const decisionScripts = [
+            {
+                action: 'time_slice +',
+                param: 'time_slice_ms',
+                delta: 2,
+                reason: 'High interactive workload detected. Increasing time slice to reduce context switching overhead.',
+                impact: 'Latency reduced by ~4ms, CPU utilization improved by +2.1%'
+            },
+            {
+                action: 'bg_cpu_share +',
+                param: 'bg_cpu_share',
+                delta: 4,
+                reason: 'Batch processes starving. Allocating additional CPU share to background tasks.',
+                impact: 'Throughput increased by +8 tasks/s, fairness improved'
+            },
+            {
+                action: 'preempt_thresh -',
+                param: 'preempt_thresh',
+                delta: -4,
+                reason: 'Real-time processes experiencing latency spikes. Lowering preemption threshold.',
+                impact: 'Average latency reduced by ~6ms, real-time responsiveness improved'
+            },
+            {
+                action: 'fair_weight +',
+                param: 'fair_weight',
+                delta: 0.2,
+                reason: 'Interactive processes competing for CPU. Increasing fairness weight.',
+                impact: 'CPU distribution balanced, utilization improved by +1.8%'
+            },
+            {
+                action: 'energy_mode +',
+                param: 'energy_mode',
+                delta: 1,
+                reason: 'System load moderate. Transitioning to ECO mode for energy savings.',
+                impact: 'Estimated energy saving: ~12%, minimal performance impact'
+            },
+            {
+                action: 'idle_balance +',
+                param: 'idle_balance_ms',
+                delta: 10,
+                reason: 'CPU idle periods detected. Increasing idle balance interval.',
+                impact: 'Power consumption reduced, throughput maintained'
+            },
+            {
+                action: 'time_slice -',
+                param: 'time_slice_ms',
+                delta: -2,
+                reason: 'Multiple real-time tasks active. Reducing time slice for better responsiveness.',
+                impact: 'Latency reduced by ~5ms, context switch rate optimized'
+            },
+            {
+                action: 'bg_cpu_share -',
+                param: 'bg_cpu_share',
+                delta: -4,
+                reason: 'Interactive workload spike. Reallocating CPU from background tasks.',
+                impact: 'Interactive latency improved by ~7ms, user experience enhanced'
+            }
+        ];
+
+        let scriptIndex = 0;
+
+        function makeDecision() {
+            if (!simRunning) return;
+
+            decisionCounter++;
+            rlState.episodes++;
+
+            // Every 3rd decision, just observe
+            if (decisionCounter % 3 === 0) {
+                addLogEntry('observe', `State vector captured: CPU=${metrics.cpu_util.toFixed(1)}%, Latency=${metrics.avg_latency.toFixed(1)}ms, Throughput=${metrics.throughput.toFixed(0)} tasks/s. Epsilon=${rlState.epsilon.toFixed(3)}.`);
+                return;
+            }
+
+            // Get next scripted decision
+            const decision = decisionScripts[scriptIndex % decisionScripts.length];
+            scriptIndex++;
+
+            // Store old value
+            const oldValue = params[decision.param];
+
+            // Apply change
+            let newValue = oldValue + decision.delta;
+            const range = paramRanges[decision.param];
+            newValue = Math.max(range.min, Math.min(range.max, newValue));
+            params[decision.param] = newValue;
+
+            // Log decision
+            addLogEntry('decision', decision.reason);
+
+            // Log applied change
+            setTimeout(() => {
+                addLogEntry('applied', 
+                    `Parameter adjustment applied: ${decision.param}`,
+                    {
+                        param: decision.param,
+                        oldValue: decision.param === 'energy_mode' ? energyModeLabels[Math.floor(oldValue)] : oldValue.toFixed(decision.param === 'fair_weight' ? 1 : 0),
+                        newValue: decision.param === 'energy_mode' ? energyModeLabels[Math.floor(newValue)] : newValue.toFixed(decision.param === 'fair_weight' ? 1 : 0),
+                        impact: decision.impact
+                    }
+                );
+
+                // Highlight parameter
+                highlightParameter(decision.param);
+                renderSchedulerParams();
+            }, 1000);
+
+            // Occasional warning
+            if (decisionCounter % 7 === 0) {
+                setTimeout(() => {
+                    addLogEntry('warning', 'Process ml_train workload class reclassified: batch → ml (CPU spike detected: 68%)');
+                }, 2000);
+            }
+        }
+
+        function highlightParameter(paramName) {
+            const paramElements = document.querySelectorAll('.param-row');
+            paramElements.forEach(el => {
+                if (el.dataset.param === paramName) {
+                    el.classList.add('highlight');
+                    setTimeout(() => {
+                        el.classList.remove('highlight');
+                    }, 2500);
+                }
+            });
+        }
+
+        // ========== RENDERING FUNCTIONS ==========
+        function renderProcessTable() {
+            const container = document.getElementById('processTable');
+            container.innerHTML = processes.map(proc => `
+                <div class="process-row">
+                    <div class="process-pid">${proc.pid}</div>
+                    <div class="process-name">${proc.name}</div>
+                    <div class="workload-badge badge-${proc.class}">${proc.class.toUpperCase()}</div>
+                    <div class="process-state">${proc.state}</div>
+                    <div class="cpu-bar-container">
+                        <div class="cpu-bar" style="width: ${proc.cpu}%; background: ${classColors[proc.class]}"></div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderSchedulerParams() {
+            const container = document.getElementById('schedulerParams');
+            container.innerHTML = Object.keys(params).map(key => {
+                const value = key === 'energy_mode' 
+                    ? energyModeLabels[params[key]]
+                    : (key === 'fair_weight' ? params[key].toFixed(1) : params[key]);
+                
+                return `
+                    <div class="param-row" data-param="${key}">
+                        <span class="param-label">${key}</span>
+                        <span class="param-value">${value}</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderRLState() {
+            const policy = rlState.epsilon > 0.6 ? 'EXPLORE' : 
+                          rlState.epsilon > 0.3 ? 'MIXED' : 'EXPLOIT';
+
+            const container = document.getElementById('rlState');
+            container.innerHTML = `
+                <div class="rl-stat">
+                    <span class="rl-label">Episodes</span>
+                    <span class="rl-value">${rlState.episodes}</span>
+                </div>
+                <div class="rl-stat">
+                    <span class="rl-label">Epsilon</span>
+                    <span class="rl-value">${rlState.epsilon.toFixed(3)}</span>
+                </div>
+                <div class="rl-stat">
+                    <span class="rl-label">Q-Updates</span>
+                    <span class="rl-value">${rlState.qUpdates}</span>
+                </div>
+                <div class="rl-stat">
+                    <span class="rl-label">Avg Reward</span>
+                    <span class="rl-value">${rlState.avgReward.toFixed(2)}</span>
+                </div>
+                <div class="rl-stat">
+                    <span class="rl-label">Policy</span>
+                    <span class="rl-value">${policy}</span>
+                </div>
+                <div class="rl-stat">
+                    <span class="rl-label">State Dim</span>
+                    <span class="rl-value">12</span>
+                </div>
+            `;
+
+            // Update reward bar
+            const rewardPercent = Math.min(100, Math.max(0, (rlState.cumulativeReward + 50) / 100 * 100));
+            document.getElementById('rewardFill').style.width = rewardPercent + '%';
+        }
+
+        function renderGantt() {
+            const container = document.getElementById('ganttTimeline');
+            container.innerHTML = ganttSlots.map(slot => `
+                <div class="gantt-slot" style="background: ${classColors[slot.class]}; color: ${slot.class === 'realtime' ? '#000' : '#fff'}">
+                    ${slot.duration}ms
+                </div>
+            `).join('');
+        }
+
+        function renderMetrics() {
+            const metricConfigs = [
+                { key: 'cpu_util', label: 'CPU Utilization', unit: '%', color: '#00D4FF', decimals: 1 },
+                { key: 'mem_used', label: 'Memory Used', unit: 'GB', color: '#B06DFF', decimals: 2 },
+                { key: 'avg_latency', label: 'Average Latency', unit: 'ms', color: '#FF8C00', decimals: 1 },
+                { key: 'throughput', label: 'Throughput', unit: 'tasks/s', color: '#00FF9D', decimals: 0 }
+            ];
+
+            const container = document.getElementById('metricsGrid');
+            container.innerHTML = metricConfigs.map(config => {
+                const history = metricsHistory[config.key];
+                const current = metrics[config.key];
+                const prev = history.length >= 4 ? history[history.length - 4] : current;
+                const delta = current - prev;
+                const deltaClass = delta >= 0 ? 'delta-up' : 'delta-down';
+                const deltaSign = delta >= 0 ? '+' : '';
+
+                return `
+                    <div class="metric-card">
+                        <div class="metric-label">${config.label}</div>
+                        <div class="metric-value-row">
+                            <span class="metric-value display-font" style="color: ${config.color}">
+                                ${current.toFixed(config.decimals)}
+                            </span>
+                            <span class="metric-delta ${deltaClass}">
+                                ${deltaSign}${delta.toFixed(config.decimals)}
+                            </span>
+                        </div>
+                        ${renderSparkline(history, config.color)}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderSparkline(data, color) {
+            if (data.length < 2) return '<div class="sparkline"></div>';
+
+            const max = Math.max(...data);
+            const min = Math.min(...data);
+            const range = max - min || 1;
+
+            const points = data.map((val, i) => {
+                const x = (i / (data.length - 1)) * 100;
+                const y = 100 - ((val - min) / range) * 100;
+                return `${x},${y}`;
+            }).join(' ');
+
+            return `
+                <svg class="sparkline" viewBox="0 0 100 100" preserveAspectRatio="none">
+                    <polyline
+                        fill="none"
+                        stroke="${color}"
+                        stroke-width="2"
+                        points="${points}"
+                    />
+                </svg>
+            `;
+        }
+
+        function renderTrendChart() {
+            const canvas = document.getElementById('trendChart');
+            const ctx = canvas.getContext('2d');
+            
+            canvas.width = canvas.offsetWidth;
+            canvas.height = canvas.offsetHeight;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (performanceHistory.baseline.length < 2) return;
+
+            const data = performanceHistory;
+            const max = Math.max(...data.baseline, ...data.aiTuned);
+            const min = Math.min(...data.baseline, ...data.aiTuned);
+            const range = max - min || 1;
+
+            // Draw baseline
+            drawLine(ctx, data.baseline, '#4A6070', min, range, canvas.width, canvas.height);
+
+            // Draw AI-tuned
+            drawLine(ctx, data.aiTuned, '#00D4FF', min, range, canvas.width, canvas.height);
+        }
+
+        function drawLine(ctx, data, color, min, range, width, height) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+
+            data.forEach((val, i) => {
+                const x = (i / (data.length - 1)) * width;
+                const y = height - ((val - min) / range) * height;
+                if (i === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            });
+
+            ctx.stroke();
+        }
+
+        function renderImprovementGrid() {
+            const improvements = [
+                {
+                    label: 'Avg Latency',
+                    baseline: baselineMetrics.avg_latency,
+                    current: metrics.avg_latency,
+                    unit: 'ms',
+                    inverse: true
+                },
+                {
+                    label: 'CPU Utilization',
+                    baseline: baselineMetrics.cpu_util,
+                    current: metrics.cpu_util,
+                    unit: '%',
+                    inverse: false
+                },
+                {
+                    label: 'Throughput',
+                    baseline: baselineMetrics.throughput,
+                    current: metrics.throughput,
+                    unit: 'tasks/s',
+                    inverse: false
+                }
+            ];
+
+            const container = document.getElementById('improvementGrid');
+            container.innerHTML = improvements.map(item => {
+                const diff = item.current - item.baseline;
+                const percent = item.inverse 
+                    ? ((item.baseline - item.current) / item.baseline * 100)
+                    : ((item.current - item.baseline) / item.baseline * 100);
+                const arrow = percent >= 0 ? '↑' : '↓';
+
+                return `
+                    <div class="improvement-item">
+                        <div class="improvement-label">${item.label}</div>
+                        <div class="improvement-values">
+                            <span class="baseline-value">${item.baseline.toFixed(0)}</span>
+                            <span class="arrow">${arrow}</span>
+                            <span class="current-value">${item.current.toFixed(0)}</span>
+                        </div>
+                        <div class="improvement-percent">${percent >= 0 ? '+' : ''}${percent.toFixed(1)}%</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function addLogEntry(type, description, changeData = null) {
+            const timestamp = `T+${String(Math.floor(simTime / 60)).padStart(2, '0')}:${String(simTime % 60).padStart(2, '0')}`;
+            
+            let changeTable = '';
+            if (changeData) {
+                changeTable = `
+                    <table class="param-change-table">
+                        <tr>
+                            <td><strong>${changeData.param}</strong></td>
+                            <td class="old-value">${changeData.oldValue}</td>
+                            <td>→</td>
+                            <td class="new-value">${changeData.newValue}</td>
+                        </tr>
+                    </table>
+                    <div class="impact-text">Impact: ${changeData.impact}</div>
+                `;
+            }
+
+            const entry = `
+                <div class="log-entry ${type}">
+                    <div class="log-header">
+                        <span class="log-badge badge-${type}">${type.toUpperCase()}</span>
+                        <span class="log-timestamp">${timestamp}</span>
+                    </div>
+                    <div class="log-description">${description}</div>
+                    ${changeTable}
+                </div>
+            `;
+
+            const container = document.getElementById('decisionLog');
+            container.insertAdjacentHTML('afterbegin', entry);
+
+            // Keep only last 20 entries
+            const entries = container.querySelectorAll('.log-entry');
+            if (entries.length > 20) {
+                entries[entries.length - 1].remove();
+            }
+        }
+
+        function updateTicker() {
+            const events = [
+                `<span class="label">CPU:</span>${metrics.cpu_util.toFixed(1)}%`,
+                `<span class="label">MEM:</span>${metrics.mem_used.toFixed(2)}GB`,
+                `<span class="label">LAT:</span>${metrics.avg_latency.toFixed(1)}ms`,
+                `<span class="label">THR:</span>${metrics.throughput.toFixed(0)} tasks/s`,
+                `<span class="label">ε:</span>${rlState.epsilon.toFixed(3)}`,
+                `<span class="label">Q:</span>${rlState.qUpdates}`,
+                `<span class="label">R:</span>${rlState.avgReward.toFixed(2)}`,
+                `<span class="label">TIME_SLICE:</span>${params.time_slice_ms}ms`,
+                `<span class="label">ENERGY:</span>${energyModeLabels[params.energy_mode]}`,
+                ...processes.filter(p => p.state === 'R').map(p => 
+                    `<span class="label">${p.name}:</span>${p.cpu.toFixed(0)}%`
+                )
+            ];
+
+            const container = document.getElementById('tickerContent');
+            container.innerHTML = events.map(e => `<span class="ticker-item">${e}</span>`).join('');
+        }
+
+        // ========== START SIMULATION ==========
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>

@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AISK — AI Scheduler Kernel (Real-Time)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Syne:wght@700;800&display=swap"
+        rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-dark: #060A0F;
+            --panel-bg: #0C1117;
+            --border: #1A2332;
+            --cyan: #00D4FF;
+            --green: #00FF9D;
+            --orange: #FF8C00;
+            --purple: #B06DFF;
+            --red: #FF3D5A;
+            --dim-text: #4A6070;
+            --white: #FFFFFF;
+        }
+
+        body {
+            font-family: 'JetBrains Mono', monospace;
+            background: var(--bg-dark);
+            color: var(--white);
+            font-size: 12px;
+            overflow-x: hidden;
+        }
+
+        .display-font {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+        }
+
+        /* Header */
+        header {
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            background: var(--panel-bg);
+            border-bottom: 1px solid var(--border);
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .logo {
+            font-size: 24px;
+            color: var(--cyan);
+            letter-spacing: 2px;
+        }
+
+        .header-center {
+            display: flex;
+            align-items: center;
+            gap: 24px;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--green);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        .status-dot.paused {
+            background: var(--orange);
+            animation: none;
+        }
+
+        .status-dot.disconnected {
+            background: var(--red);
+            animation: none;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.4;
+            }
+        }
+
+        .sim-clock {
+            font-size: 14px;
+            color: var(--cyan);
+            font-weight: 600;
+        }
+
+        .control-btn {
+            background: linear-gradient(135deg, var(--cyan), var(--purple));
+            border: none;
+            padding: 10px 24px;
+            border-radius: 6px;
+            color: var(--white);
+            font-weight: 600;
+            cursor: pointer;
+            font-family: 'JetBrains Mono', monospace;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .control-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 212, 255, 0.3);
+        }
+
+        /* Data Source Toggle */
+        .data-source-toggle {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: rgba(26, 35, 50, 0.5);
+            padding: 8px 16px;
+            border-radius: 6px;
+        }
+
+        .toggle-label {
+            font-size: 11px;
+            color: var(--dim-text);
+        }
+
+        .toggle-switch {
+            position: relative;
+            width: 50px;
+            height: 24px;
+            background: var(--border);
+            border-radius: 12px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .toggle-switch.active {
+            background: var(--green);
+        }
+
+        .toggle-slider {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 20px;
+            height: 20px;
+            background: var(--white);
+            border-radius: 50%;
+            transition: transform 0.3s;
+        }
+
+        .toggle-switch.active .toggle-slider {
+            transform: translateX(26px);
+        }
+
+        .connection-status {
+            font-size: 10px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            background: rgba(0, 255, 157, 0.2);
+            color: var(--green);
+        }
+
+        .connection-status.disconnected {
+            background: rgba(255, 61, 90, 0.2);
+            color: var(--red);
+        }
+
+        /* Main Layout */
+        .main-container {
+            display: grid;
+            grid-template-columns: 260px 1fr 280px;
+            gap: 16px;
+            padding: 16px;
+            min-height: calc(100vh - 100px);
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 16px;
+        }
+
+        .panel-title {
+            font-size: 14px;
+            color: var(--cyan);
+            margin-bottom: 12px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* Left Column */
+        .left-column {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* Process Table */
+        .process-row {
+            display: grid;
+            grid-template-columns: 50px 1fr 70px 30px;
+            gap: 8px;
+            align-items: center;
+            padding: 8px;
+            background: rgba(26, 35, 50, 0.5);
+            border-radius: 4px;
+            margin-bottom: 6px;
+        }
+
+        .process-pid {
+            color: var(--dim-text);
+            font-size: 10px;
+        }
+
+        .process-name {
+            font-size: 11px;
+        }
+
+        .workload-badge {
+            font-size: 9px;
+            padding: 2px 6px;
+            border-radius: 3px;
+            text-align: center;
+            font-weight: 600;
+        }
+
+        .badge-interactive {
+            background: var(--cyan);
+            color: var(--bg-dark);
+        }
+
+        .badge-batch {
+            background: var(--purple);
+            color: var(--white);
+        }
+
+        .badge-realtime {
+            background: var(--green);
+            color: var(--bg-dark);
+        }
+
+        .badge-ml {
+            background: var(--orange);
+            color: var(--white);
+        }
+
+        .process-state {
+            font-size: 10px;
+            font-weight: 600;
+            text-align: center;
+        }
+
+        .cpu-bar-container {
+            grid-column: 1 / -1;
+            height: 4px;
+            background: rgba(74, 96, 112, 0.3);
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .cpu-bar {
+            height: 100%;
+            background: linear-gradient(90deg, var(--cyan), var(--purple));
+            transition: width 0.4s ease;
+        }
+
+        /* Scheduler Parameters */
+        .param-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px;
+            margin-bottom: 4px;
+            border-radius: 4px;
+            background: rgba(26, 35, 50, 0.3);
+            transition: all 0.4s ease;
+        }
+
+        .param-row.highlight {
+            background: rgba(0, 255, 157, 0.2);
+            box-shadow: 0 0 12px rgba(0, 255, 157, 0.4);
+        }
+
+        .param-label {
+            color: var(--dim-text);
+            font-size: 10px;
+        }
+
+        .param-value {
+            color: var(--cyan);
+            font-weight: 600;
+        }
+
+        /* RL State Panel */
+        .rl-stat {
+            display: flex;
+            justify-content: space-between;
+            padding: 6px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .rl-stat:last-child {
+            border-bottom: none;
+        }
+
+        .rl-label {
+            color: var(--dim-text);
+            font-size: 10px;
+        }
+
+        .rl-value {
+            color: var(--purple);
+            font-weight: 600;
+        }
+
+        .reward-bar {
+            width: 100%;
+            height: 20px;
+            background: rgba(74, 96, 112, 0.3);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 8px;
+        }
+
+        .reward-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--purple), var(--cyan));
+            transition: width 0.4s ease;
+        }
+
+        /* Center Column */
+        .center-column {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* CPU Gantt Timeline */
+        .gantt-container {
+            display: flex;
+            gap: 2px;
+            overflow-x: auto;
+            padding: 8px 0;
+        }
+
+        .gantt-slot {
+            min-width: 32px;
+            height: 40px;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            font-weight: 600;
+            transition: all 0.4s ease;
+        }
+
+        /* Metric Cards */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .metric-card {
+            background: rgba(26, 35, 50, 0.5);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 16px;
+        }
+
+        .metric-label {
+            font-size: 10px;
+            color: var(--dim-text);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+        }
+
+        .metric-value-row {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .metric-value {
+            font-size: 28px;
+            font-weight: 800;
+        }
+
+        .metric-delta {
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .delta-up {
+            color: var(--green);
+        }
+
+        .delta-down {
+            color: var(--red);
+        }
+
+        .sparkline {
+            width: 100%;
+            height: 30px;
+        }
+
+        /* Performance Trend Chart */
+        .chart-container {
+            position: relative;
+            height: 200px;
+            padding: 16px;
+        }
+
+        .chart-canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Cumulative Improvement */
+        .improvement-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+        }
+
+        .improvement-item {
+            text-align: center;
+            padding: 12px;
+            background: rgba(26, 35, 50, 0.5);
+            border-radius: 6px;
+        }
+
+        .improvement-label {
+            font-size: 9px;
+            color: var(--dim-text);
+            margin-bottom: 8px;
+        }
+
+        .improvement-values {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .baseline-value {
+            color: var(--dim-text);
+            font-size: 12px;
+        }
+
+        .arrow {
+            color: var(--green);
+            font-size: 14px;
+        }
+
+        .current-value {
+            color: var(--cyan);
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .improvement-percent {
+            font-size: 16px;
+            font-weight: 800;
+            color: var(--green);
+        }
+
+        /* Right Column - Decision Log */
+        .right-column {
+            max-height: calc(100vh - 140px);
+            overflow-y: auto;
+        }
+
+        .log-entry {
+            background: rgba(26, 35, 50, 0.5);
+            border-left: 3px solid var(--cyan);
+            border-radius: 4px;
+            padding: 12px;
+            margin-bottom: 12px;
+            animation: slideIn 0.35s ease;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(20px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        .log-entry.observe {
+            border-left-color: var(--cyan);
+        }
+
+        .log-entry.decision {
+            border-left-color: var(--purple);
+        }
+
+        .log-entry.warning {
+            border-left-color: var(--orange);
+        }
+
+        .log-entry.applied {
+            border-left-color: var(--green);
+        }
+
+        .log-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .log-badge {
+            font-size: 9px;
+            padding: 3px 8px;
+            border-radius: 3px;
+            font-weight: 600;
+        }
+
+        .badge-observe {
+            background: var(--cyan);
+            color: var(--bg-dark);
+        }
+
+        .badge-decision {
+            background: var(--purple);
+            color: var(--white);
+        }
+
+        .badge-warning {
+            background: var(--orange);
+            color: var(--white);
+        }
+
+        .badge-applied {
+            background: var(--green);
+            color: var(--bg-dark);
+        }
+
+        .log-timestamp {
+            font-size: 10px;
+            color: var(--dim-text);
+        }
+
+        .log-description {
+            font-size: 11px;
+            line-height: 1.5;
+            margin-bottom: 8px;
+        }
+
+        .param-change-table {
+            font-size: 10px;
+            width: 100%;
+            margin-top: 8px;
+        }
+
+        .param-change-table td {
+            padding: 4px 8px;
+            background: rgba(0, 0, 0, 0.3);
+        }
+
+        .param-change-table .old-value {
+            color: var(--dim-text);
+        }
+
+        .param-change-table .new-value {
+            color: var(--green);
+            font-weight: 600;
+        }
+
+        .impact-text {
+            font-size: 10px;
+            color: var(--green);
+            margin-top: 6px;
+            font-style: italic;
+        }
+
+        /* Event Ticker */
+        .event-ticker {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: var(--panel-bg);
+            border-top: 1px solid var(--border);
+            padding: 8px 0;
+            overflow: hidden;
+            height: 32px;
+        }
+
+        .ticker-content {
+            display: inline-block;
+            white-space: nowrap;
+            animation: scroll 28s linear infinite;
+            font-size: 10px;
+            color: var(--dim-text);
+        }
+
+        @keyframes scroll {
+            from {
+                transform: translateX(100%);
+            }
+
+            to {
+                transform: translateX(-100%);
+            }
+        }
+
+        .ticker-item {
+            display: inline-block;
+            margin-right: 40px;
+        }
+
+        .ticker-item .label {
+            color: var(--cyan);
+            margin-right: 6px;
+        }
+
+        /* Scrollbar Styling */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-dark);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--dim-text);
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Header -->
+    <header>
+        <div class="logo display-font">AISK <span style="font-size: 12px; color: var(--green);">REAL-TIME</span></div>
+        <div class="header-center">
+            <div class="data-source-toggle">
+                <span class="toggle-label">Real-Time Data</span>
+                <div class="toggle-switch" id="dataToggle" onclick="toggleDataSource()">
+                    <div class="toggle-slider"></div>
+                </div>
+                <span class="connection-status disconnected" id="connectionStatus">DISCONNECTED</span>
+            </div>
+            <div class="status-indicator">
+                <div class="status-dot" id="statusDot"></div>
+                <span id="statusLabel">RUNNING</span>
+            </div>
+            <div class="sim-clock" id="simClock">T+00:00</div>
+        </div>
+        <button class="control-btn" id="controlBtn" onclick="toggleSimulation()">PAUSE</button>
+    </header>
+
+    <!-- Main Container -->
+    <div class="main-container">
+        <!-- Left Column -->
+        <div class="left-column">
+            <!-- Process Table -->
+            <div class="panel">
+                <div class="panel-title">Process Table <span style="font-size: 10px; color: var(--dim-text);"
+                        id="processSource">(Simulated)</span></div>
+                <div id="processTable"></div>
+            </div>
+
+            <!-- Scheduler Parameters -->
+            <div class="panel">
+                <div class="panel-title">Scheduler Parameters</div>
+                <div id="schedulerParams"></div>
+            </div>
+
+            <!-- RL Agent State -->
+            <div class="panel">
+                <div class="panel-title">RL Agent State</div>
+                <div id="rlState"></div>
+                <div class="reward-bar">
+                    <div class="reward-fill" id="rewardFill" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Column -->
+        <div class="center-column">
+            <!-- CPU Gantt Timeline -->
+            <div class="panel">
+                <div class="panel-title">CPU Gantt Timeline</div>
+                <div class="gantt-container" id="ganttTimeline"></div>
+            </div>
+
+            <!-- Live Metrics -->
+            <div class="panel">
+                <div class="panel-title">Live Metrics</div>
+                <div class="metrics-grid" id="metricsGrid"></div>
+            </div>
+
+            <!-- Performance Trend -->
+            <div class="panel">
+                <div class="panel-title">Performance Trend — Windows Scheduler vs AI-Optimized</div>
+                <div class="chart-container">
+                    <canvas class="chart-canvas" id="trendChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Cumulative Improvement -->
+            <div class="panel">
+                <div class="panel-title">Projected Improvement</div>
+                <div class="improvement-grid" id="improvementGrid"></div>
+            </div>
+        </div>
+
+        <!-- Right Column - Decision Log -->
+        <div class="right-column panel">
+            <div class="panel-title">AI Decision Log</div>
+            <div id="decisionLog"></div>
+        </div>
+    </div>
+
+    <!-- Event Ticker -->
+    <div class="event-ticker">
+        <div class="ticker-content" id="tickerContent"></div>
+    </div>
+
+    <script src="aisk-realtime.js"></script>
+</body>
+
+</html>
