@@ -12,9 +12,9 @@ app.use(express.json());
 
 // Workload classification rules
 const workloadClassifier = {
-    interactive: ['chrome', 'msedge', 'firefox', 'explorer', 'Code', 'devenv', 'notepad'],
+    interactive: ['chrome', 'msedge', 'firefox', 'explorer', 'Code', 'devenv', 'notepad', 'discord', 'slack'],
     batch: ['SearchIndexer', 'MsMpEng', 'TiWorker', 'WmiPrvSE', 'svchost'],
-    realtime: ['audiodg', 'dwm', 'csrss', 'Zoom', 'Teams'],
+    realtime: ['audiodg', 'dwm', 'csrss', 'Zoom', 'Teams', 'spotify'],
     ml: ['python', 'node', 'java', 'dotnet']
 };
 
@@ -27,135 +27,113 @@ function classifyProcess(processName) {
     return 'batch'; // Default classification
 }
 
-function getProcessData() {
-    return new Promise((resolve, reject) => {
-        const psScript = path.join(__dirname, 'process-monitor.ps1');
-        const ps = spawn('powershell.exe', [
-            '-ExecutionPolicy', 'Bypass',
-            '-File', psScript
-        ]);
+// Global state for latest data
+let currentSystemState = {
+    systemMetrics: { cpuUtilization: 0, memoryUsedGB: 0, processCount: 0 },
+    processes: []
+};
+let psProcess = null;
 
-        let output = '';
-        let errorOutput = '';
+function startProcessMonitor() {
+    if (psProcess) return;
 
-        ps.stdout.on('data', (data) => {
-            output += data.toString();
-        });
+    const psScript = path.join(__dirname, 'process-monitor.ps1');
+    console.log(`Starting background process monitor: ${psScript}`);
 
-        ps.stderr.on('data', (data) => {
-            errorOutput += data.toString();
-        });
+    psProcess = spawn('powershell.exe', [
+        '-ExecutionPolicy', 'Bypass',
+        '-File', psScript
+    ]);
 
-        ps.on('close', (code) => {
-            if (code !== 0) {
-                reject(new Error(`PowerShell exited with code ${code}: ${errorOutput}`));
-            } else {
-                try {
-                    const data = JSON.parse(output);
-                    
-                    // Add workload classification
-                    data.processes = data.processes.map(proc => ({
+    let buffer = '';
+
+    psProcess.stdout.on('data', (data) => {
+        buffer += data.toString();
+
+        // Split by newline to find complete JSON objects
+        // The PS script outputs one JSON object per line (via Write-Output)
+        // or we might get partial chunks. 
+        // NOTE: ConvertTo-Json -Compress usually outputs one line.
+
+        let lines = buffer.split('\n');
+
+        // Keep the last partial line in the buffer
+        buffer = lines.pop(); // The last element is either empty (if ended with \n) or incomplete
+
+        for (const line of lines) {
+            if (!line.trim()) continue;
+
+            try {
+                const rawData = JSON.parse(line.trim());
+
+                // Enhance data with classification
+                if (rawData.processes) {
+                    rawData.processes = rawData.processes.map(proc => ({
                         ...proc,
-                        class: classifyProcess(proc.name),
+                        // If it has a window (isApp), force it to interactive. Otherwise fallback to name-based classifier.
+                        class: proc.isApp ? 'interactive' : classifyProcess(proc.name),
                         state: proc.threads > 0 ? 'R' : 'W'
                     }));
-                    
-                    resolve(data);
-                } catch (err) {
-                    reject(new Error(`Failed to parse JSON: ${err.message}`));
                 }
+
+                currentSystemState = rawData;
+                broadcastUpdate(rawData);
+
+            } catch (err) {
+                // Ignore partial JSON parse errors usually
+                console.error('Error parsing process data chunk:', err.message);
             }
-        });
+        }
+    });
+
+    psProcess.stderr.on('data', (data) => {
+        console.error(`PS Error: ${data}`);
+    });
+
+    psProcess.on('close', (code) => {
+        console.log(`Process monitor exited with code ${code}`);
+        psProcess = null;
+        // Auto-restart after delay if it crashes
+        setTimeout(startProcessMonitor, 2000);
     });
 }
 
-// REST API endpoint
-app.get('/api/processes', async (req, res) => {
-    try {
-        const data = await getProcessData();
-        res.json(data);
-    } catch (error) {
-        console.error('Error fetching process data:', error);
-        res.status(500).json({ error: error.message });
-    }
-});
-
-// Health check
-app.get('/health', (req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
-});
-
-// Start HTTP server
+// WebSocket server
 const server = app.listen(PORT, () => {
     console.log(`AISK Backend Server running on http://localhost:${PORT}`);
     console.log(`REST API: http://localhost:${PORT}/api/processes`);
     console.log(`WebSocket: ws://localhost:${PORT}`);
+
+    // Start the monitor immediately
+    startProcessMonitor();
 });
 
-// WebSocket server
 const wss = new WebSocket.Server({ server });
+
+function broadcastUpdate(data) {
+    wss.clients.forEach(client => {
+        if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify({ type: 'update', data }));
+        }
+    });
+}
 
 wss.on('connection', (ws) => {
     console.log('WebSocket client connected');
-    
-    let intervalId;
-    
-    // Send initial data immediately
-    getProcessData()
-        .then(data => {
-            ws.send(JSON.stringify({ type: 'snapshot', data }));
-        })
-        .catch(err => {
-            ws.send(JSON.stringify({ type: 'error', message: err.message }));
-        });
-    
-    // Stream updates every second
-    intervalId = setInterval(async () => {
-        if (ws.readyState === WebSocket.OPEN) {
-            try {
-                const data = await getProcessData();
-                ws.send(JSON.stringify({ type: 'update', data }));
-            } catch (error) {
-                ws.send(JSON.stringify({ type: 'error', message: error.message }));
-            }
-        }
-    }, 1000);
-    
+
+    // Send latest available data immediately
+    ws.send(JSON.stringify({ type: 'snapshot', data: currentSystemState }));
+
     ws.on('message', (message) => {
-        try {
-            const msg = JSON.parse(message);
-            if (msg.type === 'pause') {
-                clearInterval(intervalId);
-                console.log('Data streaming paused');
-            } else if (msg.type === 'resume') {
-                // Restart interval
-                intervalId = setInterval(async () => {
-                    if (ws.readyState === WebSocket.OPEN) {
-                        try {
-                            const data = await getProcessData();
-                            ws.send(JSON.stringify({ type: 'update', data }));
-                        } catch (error) {
-                            ws.send(JSON.stringify({ type: 'error', message: error.message }));
-                        }
-                    }
-                }, 1000);
-                console.log('Data streaming resumed');
-            }
-        } catch (err) {
-            console.error('Error parsing message:', err);
-        }
-    });
-    
-    ws.on('close', () => {
-        clearInterval(intervalId);
-        console.log('WebSocket client disconnected');
-    });
-    
-    ws.on('error', (error) => {
-        console.error('WebSocket error:', error);
-        clearInterval(intervalId);
+        // Handle pause/resume if needed, though continuous stream makes this simpler
     });
 });
 
-console.log('\n=== AISK Backend Ready ===');
-console.log('Monitoring Windows processes in real-time...\n');
+// REST API fallback
+app.get('/api/processes', (req, res) => {
+    res.json(currentSystemState);
+});
+
+app.get('/health', (req, res) => {
+    res.json({ status: 'ok', monitorRunning: !!psProcess });
+});

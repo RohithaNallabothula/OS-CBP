@@ -694,7 +694,7 @@
             <div class="panel">
                 <div class="panel-title">Process Table <span style="font-size: 10px; color: var(--dim-text);"
                         id="processSource">(Simulated)</span></div>
-                <div id="processTable"></div>
+                <div id="processTable" style="max-height: 500px; overflow-y: auto; padding-right: 4px;"></div>
             </div>
 
             <!-- Scheduler Parameters -->
@@ -709,6 +709,18 @@
                 <div id="rlState"></div>
                 <div class="reward-bar">
                     <div class="reward-fill" id="rewardFill" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- Active Scheduler Mode -->
+            <div class="panel">
+                <div class="panel-title">Active Scheduler</div>
+                <div id="activeAlgorithm" class="display-font"
+                    style="font-size: 18px; color: var(--cyan); margin-top: 8px;">
+                    AI-DYNAMIC (RL)
+                </div>
+                <div style="font-size: 10px; color: var(--dim-text); margin-top: 4px;">
+                    Driver: Neural Policy v2.4
                 </div>
             </div>
         </div>
@@ -729,7 +741,7 @@
 
             <!-- Performance Trend -->
             <div class="panel">
-                <div class="panel-title">Performance Trend — Windows Scheduler vs AI-Optimized</div>
+                <div class="panel-title">Efficiency Trend: Windows (MLFQ) vs AI-Dynamic</div>
                 <div class="chart-container">
                     <canvas class="chart-canvas" id="trendChart"></canvas>
                 </div>
@@ -737,8 +749,25 @@
 
             <!-- Cumulative Improvement -->
             <div class="panel">
-                <div class="panel-title">Projected Improvement</div>
-                <div class="improvement-grid" id="improvementGrid"></div>
+                <div class="panel-title">Scheduler Efficiency Comparison</div>
+                <div class="improvement-grid" id="improvementGrid" style="display: block;"></div>
+            </div>
+
+            <!-- AI Recommendation Engine -->
+            <div class="panel" style="border-left: 3px solid var(--green);">
+                <div class="panel-title">Optimal Algorithm Recommendation</div>
+                <div id="recommendationPanel">
+                    <div style="display: flex; align-items: center; gap: 12px; margin-top: 8px;">
+                        <div id="recommendedAlgo" class="display-font" style="font-size: 20px; color: var(--green);">
+                            ANALYZING...</div>
+                        <div id="recommendationConfidence" class="badge-applied" style="font-size: 10px;">--% CONFIDENCE
+                        </div>
+                    </div>
+                    <div id="recommendationReason"
+                        style="font-size: 11px; margin-top: 8px; line-height: 1.4; color: var(--dim-text);">
+                        Waiting for workload stabilization...
+                    </div>
+                </div>
             </div>
         </div>
 

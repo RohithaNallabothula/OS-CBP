@@ -1,0 +1,21 @@
+{
+  "name": "os-cbp",
+  "version": "1.0.0",
+  "description": "This enhanced version of AISK connects to your actual Windows Task Manager to analyze real process data and demonstrate how AI-driven scheduling could improve performance.",
+  "main": "aisk-realtime.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/amulya-naalla-20/OS-CBP.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/amulya-naalla-20/OS-CBP/issues"
+  },
+  "homepage": "https://github.com/amulya-naalla-20/OS-CBP#readme"
+}

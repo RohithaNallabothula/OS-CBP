@@ -1,48 +1,108 @@
-# PowerShell Process Monitor for AISK
-# Captures real-time process metrics and outputs JSON
+# PowerShell Process Monitor for AISK - Continuous Mode
+# Captures real-time process metrics using deltas for accurate CPU %
 
-function Get-ProcessMetrics {
-    $processes = Get-Process | Where-Object { $_.CPU -ne $null } | Sort-Object CPU -Descending | Select-Object -First 20
+$INTERVAL_SEC = 1
+$filter = "* chrome *", "* code *", "* node *", "* powershell *", "* spotify *", "* discord *" 
+
+# Initialize state
+$prevProcs = @{}
+$cpuCores = (Get-WmiObject Win32_Processor).NumberOfLogicalProcessors
+
+# Force strict mode for JSON
+$ProgressPreference = 'SilentlyContinue'
+
+while ($true) {
+    $startParams = Get-Date
     
-    $processData = @()
+    # Fetch current state of all interesting processes
+    # We fetch ID, Name, CPU (Total Seconds), WorkingSet (Memory), Threads, Priority, MainWindowTitle
+    $rawProcs = Get-Process | Select-Object Id, ProcessName, CPU, WorkingSet64, Threads, BasePriority, HandleCount, MainWindowTitle
     
-    foreach ($proc in $processes) {
-        try {
-            $processData += @{
-                pid = $proc.Id
-                name = $proc.ProcessName
-                cpu = [math]::Round($proc.CPU, 2)
-                memory = [math]::Round($proc.WorkingSet64 / 1MB, 2)
-                threads = $proc.Threads.Count
-                priority = $proc.BasePriority
-                handles = $proc.HandleCount
+    $procData = @()
+    $currentAcc = @{}
+    
+    # Calculate time delta
+    if ($lastRun) {
+        $timeDelta = ($startParams - $lastRun).TotalSeconds
+    } else {
+        $timeDelta = $INTERVAL_SEC
+    }
+    
+    foreach ($p in $rawProcs) {
+        $id = $p.Id
+        $name = $p.ProcessName
+        $cpuTotal = $p.CPU
+        
+        # Store for next run
+        $currentAcc[$id] = $cpuTotal
+        
+        # Calculate Delta CPU %
+        # Formula: (CurrentTotal - PrevTotal) / TimeDelta / Cores * 100
+        $cpuPercent = 0
+        
+        if ($prevProcs.ContainsKey($id) -and $cpuTotal -ne $null) {
+            $prevCpu = $prevProcs[$id]
+            
+            # Handle restart/new process with same PID (rare but possible) or valid delta
+            if ($cpuTotal -ge $prevCpu) {
+                $cpuUsedSecs = $cpuTotal - $prevCpu
+                $cpuPercent = ($cpuUsedSecs / $timeDelta / $cpuCores) * 100
             }
-        } catch {
-            # Skip processes we can't access
-            continue
+        } elseif ($cpuTotal -ne $null) {
+             # First time seeing process, approximate or wait for next tick
+             $cpuPercent = 0 
+        }
+
+        # Determine if it's a user app (has a window title)
+        $isUserApp = [bool]$p.MainWindowTitle
+
+        $procData += [PSCustomObject]@{
+            pid = $id
+            name = $name
+            cpu = [math]::Round($cpuPercent, 2)
+            memory = [math]::Round($p.WorkingSet64 / 1MB, 2)
+            threads = $p.Threads.Count
+            priority = $p.BasePriority
+            handles = $p.HandleCount
+            isApp = $isUserApp
+            windowTitle = $p.MainWindowTitle
         }
     }
     
-    # Calculate system-wide metrics
-    $totalCpu = (Get-Counter '\Processor(_Total)\% Processor Time').CounterSamples.CookedValue
+    # Sorting and Limiting
+    # Priority: User Apps > CPU Usage > Memory Usage
+    $sortedProcs = $procData | Sort-Object -Property @{Expression="isApp"; Descending=$true}, @{Expression="cpu"; Descending=$true}, @{Expression="memory"; Descending=$true} | Select-Object -First 100
+    
+    # System Metrics
     $memInfo = Get-CimInstance Win32_OperatingSystem
     $totalMemGB = [math]::Round($memInfo.TotalVisibleMemorySize / 1MB, 2)
     $freeMemGB = [math]::Round($memInfo.FreePhysicalMemory / 1MB, 2)
     $usedMemGB = [math]::Round($totalMemGB - $freeMemGB, 2)
     
-    $result = @{
+    # Total CPU (Sum of our top processes is a proxy, or use Counter)
+    $totalCpu = ($sortedProcs | Measure-Object -Property cpu -Sum).Sum
+    
+    $result = [PSCustomObject]@{
         timestamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
         systemMetrics = @{
             cpuUtilization = [math]::Round($totalCpu, 1)
             memoryUsedGB = $usedMemGB
             memoryTotalGB = $totalMemGB
-            processCount = (Get-Process).Count
+            processCount = $rawProcs.Count
         }
-        processes = $processData
+        processes = $sortedProcs
     }
     
-    return $result | ConvertTo-Json -Depth 3
+    # Output COMPACT JSON single line per snapshot
+    $json = $result | ConvertTo-Json -Depth 2 -Compress
+    Write-Output $json
+    
+    # Update State
+    $prevProcs = $currentAcc
+    $lastRun = $startParams
+    
+    # Sleep remaining time to maintain approx interval
+    $elapsed = (Get-Date) - $startParams
+    $sleepMs = [math]::Max(0, ($INTERVAL_SEC * 1000) - $elapsed.TotalMilliseconds)
+    Start-Sleep -Milliseconds $sleepMs
 }
-
-# Output single snapshot (for testing)
-Get-ProcessMetrics
